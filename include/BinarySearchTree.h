@@ -278,8 +278,8 @@ public:
         );
         BinarySearchTree result(compare_);
 
-        traverse([&](const T& value) {
-            if (predicate(value)) {
+        traverse([&](const Key& key, const Value& value) {
+            if (predicate(key, value)) {
                 result.insert(value);
             }
         });
