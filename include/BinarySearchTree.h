@@ -9,19 +9,21 @@
 #include <stack>
 #include <stdexcept>
 
-template <typename T, typename Compare = std::less<T>>
+template <typename Key, typename Value, typename Compare = std::less<Key>>
 class BinarySearchTree {
 private:
     struct Node {
-        T value;
+        Key key;
+        Value data;
 
         std::shared_ptr<Node> left;
         std::shared_ptr<Node> right;
 
         std::weak_ptr<Node> parent;
 
-        explicit Node(const T& item, const std::shared_ptr<Node>& parentNode = nullptr)
-            : value(item), parent(parentNode) {}
+        explicit Node(const Key& key,
+        const Value& item,
+        const std::shared_ptr<Node>& parentNode = nullptr): key(key), data(item), parent(parentNode) {}
     };
 
     std::shared_ptr<Node> root;
@@ -42,13 +44,28 @@ private:
         return parent->right;
     }
 
+    std::shared_ptr<Node> findNode(const Key& target) {
+        std::shared_ptr<Node> current = root;
+        while (current != nullptr) {
+            if (compare_(target, current->key)) {
+                current = current->left;
+            }
+            else if (compare_(current->key, target)) {
+                current = current->right;
+            }
+            else {
+                return current;
+            }
+        }
+        return nullptr;
+    }
     std::shared_ptr<Node> clone(const std::shared_ptr<const Node>& source, const std::shared_ptr<Node>& parent,
                                 std::size_t& count) const {
         if (source == nullptr) {
             return nullptr;
         }
 
-        auto copy = std::make_shared<Node>(source->value, parent);
+        auto copy = std::make_shared<Node>(source->key, source->data, parent);
         count++;
         copy->left = clone(source->left, copy, count);
 
@@ -58,7 +75,7 @@ private:
     }
 
     //private метод обход + лямбда
-    void traverse(const std::function<void(const T&)>& action) const {
+    void traverse(const std::function<void(const Key&, const Value&)>& action) const {
         std::stack<const Node*> nodes;
         if (!root) {
             return;
@@ -68,11 +85,11 @@ private:
         while (!nodes.empty()) {
             const Node* current = nodes.top();
             nodes.pop();
-            action(current->value);
-            if (current->right.get() != nullptr) {
+            action(current->key, current->data);
+            if (current->right != nullptr) {
                 nodes.push(current->right.get());
             }
-            if (current->left.get() != nullptr) {
+            if (current->left != nullptr) {
                 nodes.push(current->left.get());
             }
         }
@@ -120,27 +137,26 @@ public:
         size_ = 0;
     }
 
-    bool contains(const T& target) const {
-        std::shared_ptr<const Node> current = root;
-
-        while (current != nullptr) {
-            if (compare_(target, current->value)) {
-                current = current->left;
-            }
-            else if (compare_(current->value, target)) {
-                current = current->right;
-            }
-            else {
-                return true;
-            }
+    bool contains(const Key& target) const {
+        std::shared_ptr<const Node> current = findNode(target);
+        if (current != nullptr) {
+            return true;
         }
 
         return false;
     }
 
-    bool insert(const T& data) {
+    const Value* find(const Key& target) const {
+        std::shared_ptr<const Node> current = findNode(target);
+        if (current != nullptr) {
+            return current->data;
+        }
+        return nullptr;
+    }
+
+    bool insert(const Key& key, const Value& data) {
         if (!root) {
-            root = std::make_shared<Node>(data, nullptr);
+            root = std::make_shared<Node>(key, data, nullptr);
             ++size_;
             return true;
         }
@@ -148,25 +164,25 @@ public:
         std::shared_ptr<Node> current = root;
 
         while (true) {
-            if (compare_(data, current->value)) {
+            if (compare_(key, current->key)) {
                 if (current->left) {
                     current = current->left;
                 }
                 else {
                     current->left =
-                        std::make_shared<Node>(data, current);
+                        std::make_shared<Node>(key, data, current);
 
                     ++size_;
                     return true;
                 }
             }
-            else if (compare_(current->value, data)) {
+            else if (compare_(current->key, key)) {
                 if (current->right) {
                     current = current->right;
                 }
                 else {
                     current->right =
-                        std::make_shared<Node>(data, current);
+                        std::make_shared<Node>(key, data, current);
 
                     ++size_;
                     return true;
@@ -178,20 +194,8 @@ public:
         }
     }
 
-    bool erase(const T& target) {
-        std::shared_ptr<Node> current = root;
-
-        while (current != nullptr) {
-            if (compare_(target, current->value)) {
-                current = current->left;
-            }
-            else if (compare_(current->value, target)) {
-                current = current->right;
-            }
-            else {
-                break;
-            }
-        }
+    bool erase(const Key& target) {
+        std::shared_ptr<Node> current = findNode(target);
 
         if (current == nullptr) {
             return false;
@@ -228,8 +232,8 @@ public:
             minimal = minimal->left;
         }
 
-        current->value = minimal->value;
-
+        current->key = minimal->key;
+        current->data = minimal->data;
         auto parent_of_minimal = minimal->parent.lock();
 
         std::shared_ptr<Node>& minimal_owner = getOwner(minimal);
@@ -256,11 +260,11 @@ public:
     template <typename Func>
     BinarySearchTree map(Func func) const {
         static_assert(
-            std::is_invocable_r_v<T, Func&, const T&>,
+            std::is_invocable_r_v<Key, Func&, const Key&>,
             "map: incompatible function signature"
         );
         BinarySearchTree result(compare_);
-        traverse([&](const T& value) {
+        traverse([&](const Key& value) {
             result.insert(func(value));
         });
         return result;
@@ -269,7 +273,7 @@ public:
     template <typename Func>
     BinarySearchTree where(Func predicate) const {
         static_assert(
-            std::is_invocable_r_v<bool, Func&, const T&>,
+            std::is_invocable_r_v<bool, Func&, const Value&>,
             "where: incompatible function signature"
         );
         BinarySearchTree result(compare_);
@@ -305,31 +309,16 @@ Accumulator reduce(Accumulator start, Func func) const {
     }
 
     // объявление метода получения поддерева
-    BinarySearchTree extractSubtree(const T& target) const;
+    BinarySearchTree extractSubtree(const Key& target) const;
 };
 
 
-template <typename T, typename Compare>
-BinarySearchTree<T, Compare>
-BinarySearchTree<T, Compare>::extractSubtree(const T& target) const {
-    BinarySearchTree<T, Compare> result(compare_);
+template <typename Key, typename Value, typename Compare>
+BinarySearchTree<Key, Value, Compare>
+BinarySearchTree<Key, Value, Compare>::extractSubtree(const Key& target) const {
+    BinarySearchTree<Key, Value, Compare> result(compare_);
     std::size_t count = 0;
-    std::shared_ptr<const Node> current = nullptr;
-    if (root) {
-        current = root;
-    }
-    //поиск нужной ноды
-    while (current != nullptr) {
-        if (compare_(current->value, target)) {
-            current = current->right;
-        }
-        else if (compare_(target, current->value)) {
-            current = current->left;
-        }
-        else {
-            break;
-        }
-    }
+    std::shared_ptr<const Node> current = findNode(target);
     result.root = clone(current, nullptr, count);
     result.size_ = count;
     return result;
