@@ -44,8 +44,8 @@ private:
         return parent->right;
     }
 
-    std::shared_ptr<Node> findNode(const Key& target) {
-        std::shared_ptr<Node> current = root;
+    std::shared_ptr<const Node> findNode(const Key& target) {
+        std::shared_ptr<const Node> current = root;
         while (current != nullptr) {
             if (compare_(target, current->key)) {
                 current = current->left;
@@ -124,11 +124,14 @@ public:
         return *this;
     }
 
-    bool empty() const noexcept {
-        return size_ == 0;
+    [[nodiscard]] bool empty() const noexcept {
+        if (root == nullptr) {
+            return true;
+        }
+        return false;
     }
 
-    std::size_t size() const noexcept {
+    [[nodiscard]] std::size_t size() const noexcept {
         return size_;
     }
 
@@ -149,7 +152,7 @@ public:
     const Value* find(const Key& target) const {
         std::shared_ptr<const Node> current = findNode(target);
         if (current != nullptr) {
-            return current->data;
+            return &current->data;
         }
         return nullptr;
     }
@@ -232,8 +235,11 @@ public:
             minimal = minimal->left;
         }
 
-        current->key = minimal->key;
-        current->data = minimal->data;
+        Key newKey = minimal->key;
+        Value newData = minimal->data;
+
+        current->data = std::move(newData);
+        current->key = std::move(newKey);
         auto parent_of_minimal = minimal->parent.lock();
 
         std::shared_ptr<Node>& minimal_owner = getOwner(minimal);
@@ -260,12 +266,12 @@ public:
     template <typename Func>
     BinarySearchTree map(Func func) const {
         static_assert(
-            std::is_invocable_r_v<Key, Func&, const Key&>,
+            std::is_invocable_r_v<Value, Func&, const Value&>,
             "map: incompatible function signature"
         );
         BinarySearchTree result(compare_);
-        traverse([&](const Key& value) {
-            result.insert(func(value));
+        traverse([&](const Key& key, const Value& value) {
+            result.insert(key, func(value));
         });
         return result;
     }
@@ -273,14 +279,14 @@ public:
     template <typename Func>
     BinarySearchTree where(Func predicate) const {
         static_assert(
-            std::is_invocable_r_v<bool, Func&, const Value&>,
+            std::is_invocable_r_v<bool, Func&, const Key&, const Value&>,
             "where: incompatible function signature"
         );
         BinarySearchTree result(compare_);
 
         traverse([&](const Key& key, const Value& value) {
             if (predicate(key, value)) {
-                result.insert(value);
+                result.insert(key, value);
             }
         });
         return result;
@@ -294,15 +300,16 @@ Accumulator reduce(Accumulator start, Func func) const {
                 Accumulator,
                 Func&,
                 Accumulator,
-                const T&
+                const Key&,
+                const Value&
             >,
             "reduce: incompatible function signature"
         );
 
         Accumulator result = start;
 
-        traverse([&](const T& value) {
-            result = func(result, value);
+        traverse([&](const Key& key, const Value& value) {
+            result = func(result, key, value);
         });
 
         return result;
