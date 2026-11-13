@@ -1,9 +1,9 @@
-cmake_minimum_required(VERSION 3.20)
-project(lab1 LANGUAGES CXX)
+add_executable(lab1 main.cpp include/BinarySearchTree.h include/BinarySearchTreeUI.h)
+add_executable(lab1_tests tests.cpp)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+foreach(target lab1 lab1_tests)
+    set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+endforeach()
 
-add_executable(lab1 main.cpp
-        include/BinarySearchTree.h)
+add_test(NAME bst_tests COMMAND lab1_tests)
