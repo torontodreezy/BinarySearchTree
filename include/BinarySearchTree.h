@@ -15,6 +15,10 @@
 
 template <typename Key, typename Value, typename Compare = std::less<Key>>
 class BinarySearchTree {
+    // Компаратор должен задавать строгий слабый порядок; проверяется только сигнатура.
+    static_assert(std::is_invocable_r_v<bool, const Compare&, const Key&, const Key&>,
+                  "Compare must compare keys");
+
     struct Node {
         Key key;
         Value data;
@@ -65,15 +69,75 @@ class BinarySearchTree {
         copy->right = clone(node->right, copy, count);
         return copy;
     }
-    // Рекурсивно обходит узлы в заданном порядке.
-    template <typename Action>
-    static void visit(const std::shared_ptr<Node>& node, const std::string& order, Action& action) {
-        if (!node) return;
-        for (char part : order) {
-            if (part == 'K') action(node);
-            else if (part == 'L') visit(node->left, order, action);
-            else visit(node->right, order, action);
+    static const Node* firstChild(const Node* node, bool rightFirst) noexcept {
+        return rightFirst ? node->right.get() : node->left.get();
+    }
+    static const Node* secondChild(const Node* node, bool rightFirst) noexcept {
+        return rightFirst ? node->left.get() : node->right.get();
+    }
+
+    // Сначала идём к ребёнку. Если детей нет, поднимаемся до ещё не посещённой второй ветви.
+    static const Node* nextPreorder(const Node* current, bool rightFirst) noexcept {
+        if (const auto* child = firstChild(current, rightFirst)) return child;
+        if (const auto* child = secondChild(current, rightFirst)) return child;
+
+        while (auto parent = current->parent.lock()) {
+            const auto* next = secondChild(parent.get(), rightFirst);
+            if (firstChild(parent.get(), rightFirst) == current && next) return next;
+            current = parent.get();
         }
+        return nullptr;
+    }
+    // Первый узел симметричного обхода лежит в конце цепочки первых детей.
+    static const Node* firstInorder(const Node* current, bool rightFirst) noexcept {
+        if (!current) return nullptr;
+        while (const auto* child = firstChild(current, rightFirst)) current = child;
+        return current;
+    }
+    // Ищем начало второй ветви или поднимаемся к родителю, чей узел ещё не посещён.
+    static const Node* nextInorder(const Node* current, bool rightFirst) noexcept {
+        if (const auto* child = secondChild(current, rightFirst)) return firstInorder(child, rightFirst);
+
+        while (auto parent = current->parent.lock()) {
+            if (firstChild(parent.get(), rightFirst) == current) return parent.get();
+            current = parent.get();
+        }
+        return nullptr;
+    }
+    // Спускаемся к листу, предпочитая первого ребёнка, когда он есть.
+    static const Node* firstPostorder(const Node* current, bool rightFirst) noexcept {
+        while (current) {
+            const auto* child = firstChild(current, rightFirst);
+            if (!child) child = secondChild(current, rightFirst);
+            if (!child) break;
+            current = child;
+        }
+        return current;
+    }
+    // После первой ветви начинаем вторую. Когда обе закончены, посещаем родителя.
+    static const Node* nextPostorder(const Node* current, bool rightFirst) noexcept {
+        auto parent = current->parent.lock();
+        if (!parent) return nullptr;
+        const auto* next = secondChild(parent.get(), rightFirst);
+        if (firstChild(parent.get(), rightFirst) == current && next) return firstPostorder(next, rightFirst);
+        return parent.get();
+    }
+
+    // Получает владеющую ссылку из дерева, пока итератор хранит только указатель.
+    std::shared_ptr<Node> shareNode(const Node* node) const noexcept {
+        auto parent = node->parent.lock();
+        if (!parent) return root;
+        return parent->left.get() == node ? parent->left : parent->right;
+    }
+    template <typename Func>
+    static void checkCallable(const Func& func) {
+        if constexpr (std::is_pointer_v<Func> || std::is_member_pointer_v<Func>) {
+            if (!func) throw std::invalid_argument("Пустая функция");
+        }
+    }
+    template <typename Result, typename... Args>
+    static void checkCallable(const std::function<Result(Args...)>& func) {
+        if (!func) throw std::invalid_argument("Пустая функция");
     }
     // Проверяет, что порядок содержит K, L и R по одному разу.
     static void checkOrder(const std::string& order) {
@@ -207,13 +271,187 @@ class BinarySearchTree {
         return valid(node->left, lower, &node->key) && valid(node->right, &node->key, upper);
     }
 public:
+    using EntryReference = std::pair<const Key&, const Value&>;
+
+    // Итераторы не владеют узлами. Структурное изменение или уничтожение дерева
+    // делает ранее созданные итераторы недействительными. end нельзя разыменовывать или увеличивать.
+    class PreorderIterator {
+        friend class BinarySearchTree;
+        const Node* current = nullptr;
+
+        explicit PreorderIterator(const Node* node) noexcept : current(node) {}
+    public:
+        PreorderIterator() = default;
+        EntryReference operator*() const noexcept { return {current->key, current->data}; }
+        PreorderIterator& operator++() noexcept {
+            current = nextPreorder(current, false);
+            return *this;
+        }
+        PreorderIterator operator++(int) noexcept {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+        bool operator==(const PreorderIterator& other) const noexcept { return current == other.current; }
+        bool operator!=(const PreorderIterator& other) const noexcept { return !(*this == other); }
+    };
+
+    class ReversePreorderIterator {
+        friend class BinarySearchTree;
+        const Node* current = nullptr;
+
+        explicit ReversePreorderIterator(const Node* node) noexcept : current(node) {}
+    public:
+        ReversePreorderIterator() = default;
+        EntryReference operator*() const noexcept { return {current->key, current->data}; }
+        ReversePreorderIterator& operator++() noexcept {
+            current = nextPreorder(current, true);
+            return *this;
+        }
+        ReversePreorderIterator operator++(int) noexcept {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+        bool operator==(const ReversePreorderIterator& other) const noexcept { return current == other.current; }
+        bool operator!=(const ReversePreorderIterator& other) const noexcept { return !(*this == other); }
+    };
+
+    class InorderIterator {
+        friend class BinarySearchTree;
+        const Node* current = nullptr;
+
+        explicit InorderIterator(const Node* node) noexcept : current(node) {}
+    public:
+        InorderIterator() = default;
+        EntryReference operator*() const noexcept { return {current->key, current->data}; }
+        InorderIterator& operator++() noexcept {
+            current = nextInorder(current, false);
+            return *this;
+        }
+        InorderIterator operator++(int) noexcept {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+        bool operator==(const InorderIterator& other) const noexcept { return current == other.current; }
+        bool operator!=(const InorderIterator& other) const noexcept { return !(*this == other); }
+    };
+
+    class ReverseInorderIterator {
+        friend class BinarySearchTree;
+        const Node* current = nullptr;
+
+        explicit ReverseInorderIterator(const Node* node) noexcept : current(node) {}
+    public:
+        ReverseInorderIterator() = default;
+        EntryReference operator*() const noexcept { return {current->key, current->data}; }
+        ReverseInorderIterator& operator++() noexcept {
+            current = nextInorder(current, true);
+            return *this;
+        }
+        ReverseInorderIterator operator++(int) noexcept {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+        bool operator==(const ReverseInorderIterator& other) const noexcept { return current == other.current; }
+        bool operator!=(const ReverseInorderIterator& other) const noexcept { return !(*this == other); }
+    };
+
+    class PostorderIterator {
+        friend class BinarySearchTree;
+        const Node* current = nullptr;
+
+        explicit PostorderIterator(const Node* node) noexcept : current(node) {}
+    public:
+        PostorderIterator() = default;
+        EntryReference operator*() const noexcept { return {current->key, current->data}; }
+        PostorderIterator& operator++() noexcept {
+            current = nextPostorder(current, false);
+            return *this;
+        }
+        PostorderIterator operator++(int) noexcept {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+        bool operator==(const PostorderIterator& other) const noexcept { return current == other.current; }
+        bool operator!=(const PostorderIterator& other) const noexcept { return !(*this == other); }
+    };
+
+    class ReversePostorderIterator {
+        friend class BinarySearchTree;
+        const Node* current = nullptr;
+
+        explicit ReversePostorderIterator(const Node* node) noexcept : current(node) {}
+    public:
+        ReversePostorderIterator() = default;
+        EntryReference operator*() const noexcept { return {current->key, current->data}; }
+        ReversePostorderIterator& operator++() noexcept {
+            current = nextPostorder(current, true);
+            return *this;
+        }
+        ReversePostorderIterator operator++(int) noexcept {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+        bool operator==(const ReversePostorderIterator& other) const noexcept { return current == other.current; }
+        bool operator!=(const ReversePostorderIterator& other) const noexcept { return !(*this == other); }
+    };
+
+    PreorderIterator beginPreorder() const noexcept { return PreorderIterator(root.get()); }
+    PreorderIterator endPreorder() const noexcept { return {}; }
+    ReversePreorderIterator beginReversePreorder() const noexcept { return ReversePreorderIterator(root.get()); }
+    ReversePreorderIterator endReversePreorder() const noexcept { return {}; }
+
+    InorderIterator beginInorder() const noexcept { return InorderIterator(firstInorder(root.get(), false)); }
+    InorderIterator endInorder() const noexcept { return {}; }
+    ReverseInorderIterator beginReverseInorder() const noexcept {
+        return ReverseInorderIterator(firstInorder(root.get(), true));
+    }
+    ReverseInorderIterator endReverseInorder() const noexcept { return {}; }
+
+    PostorderIterator beginPostorder() const noexcept { return PostorderIterator(firstPostorder(root.get(), false)); }
+    PostorderIterator endPostorder() const noexcept { return {}; }
+    ReversePostorderIterator beginReversePostorder() const noexcept {
+        return ReversePostorderIterator(firstPostorder(root.get(), true));
+    }
+    ReversePostorderIterator endReversePostorder() const noexcept { return {}; }
+
+private:
+    template <typename Iterator, typename Action>
+    static void forEachNode(Iterator iterator, Iterator end, Action& action) {
+        for (; iterator != end; ++iterator) action(iterator.current);
+    }
+    // Выбирает итератор после проверки строки порядка.
+    template <typename Action>
+    void forEachNode(const std::string& order, Action action) const {
+        if (order == "KLR") forEachNode(beginPreorder(), endPreorder(), action);
+        else if (order == "KRL") forEachNode(beginReversePreorder(), endReversePreorder(), action);
+        else if (order == "LKR") forEachNode(beginInorder(), endInorder(), action);
+        else if (order == "RKL") forEachNode(beginReverseInorder(), endReverseInorder(), action);
+        else if (order == "LRK") forEachNode(beginPostorder(), endPostorder(), action);
+        else forEachNode(beginReversePostorder(), endReversePostorder(), action);
+    }
+    template <typename Action>
+    void traverseWithOrder(const std::string& order, Action& action) const {
+        static_assert(std::is_invocable_v<Action&, const Key&, const Value&>,
+                      "traverse: incompatible function signature");
+        checkOrder(order);
+        checkCallable(action);
+        forEachNode(order, [&](const Node* node) { std::invoke(action, node->key, node->data); });
+    }
+
+public:
     // Создаёт пустое дерево.
     BinarySearchTree() = default;
     // Создаёт пустое дерево с заданным компаратором.
     explicit BinarySearchTree(Compare compare) : compare_(std::move(compare)) {}
     // Создаёт независимую копию дерева.
     BinarySearchTree(const BinarySearchTree& other) : compare_(other.compare_) {
-        root = clone(other.root, nullptr, size_);
+        root = clone(other.root,nullptr,  size_);
     }
     // Присваивает независимую копию другого дерева.
     BinarySearchTree& operator=(const BinarySearchTree& other) {
@@ -303,52 +541,66 @@ public:
         return true;
     }
     // Порядок задаётся перестановкой K (корень), L (лево), R (право).
-    // Выполняет действие для каждого узла в заданном порядке.
+    // Выполняет действие для каждого узла; действие не должно менять структуру дерева.
     template <typename Action>
     void traverse(const std::string& order, Action action) const {
-        checkOrder(order);
-        auto call = [&](const std::shared_ptr<Node>& node) { action(static_cast<const Key&>(node->key), static_cast<const Value&>(node->data)); };
-        visit(root, order, call);
+        traverseWithOrder(order, action);
     }
     // Обходит дерево в порядке КЛП.
     template <typename Action>
-    void traverse(Action action) const { traverse("KLR", action); }
+    void traverse(Action action) const { traverseWithOrder("KLR", action); }
     // Создаёт прошивку в заданном порядке.
     void thread(const std::string& order = "KLR") {
         checkOrder(order);
         resetThread();
         std::shared_ptr<Node> previous;
-        auto link = [&](const std::shared_ptr<Node>& node) {
+        forEachNode(order, [&](const Node* current) {
+            auto node = shareNode(current);
             if (previous) previous->next = node;
             else threadStart = node;
-            previous = node;
-        };
-        visit(root, order, link);
+            previous = std::move(node);
+        });
+        if (previous) previous->next.reset();
     }
     // Выполняет действие для узлов по готовой прошивке.
     template <typename Action>
     void traverseThread(Action action) const {
+        static_assert(std::is_invocable_v<Action&, const Key&, const Value&>,
+                      "traverseThread: incompatible function signature");
+        checkCallable(action);
         auto node = threadStart.lock();
         while (node) {
-            action(static_cast<const Key&>(node->key), static_cast<const Value&>(node->data));
+            const Node& current = *node;
+            std::invoke(action, current.key, current.data);
             node = node->next.lock();
         }
     }
     // Создаёт дерево с преобразованными значениями.
     template <typename Func> BinarySearchTree map(Func func) const {
+        static_assert(std::is_invocable_r_v<Value, Func&, const Value&>,
+                      "map: incompatible function signature");
+        checkCallable(func);
         BinarySearchTree result(compare_);
-        traverse([&](const Key& key, const Value& value) { result.insert(key, func(value)); });
+        traverse([&](const Key& key, const Value& value) { result.insert(key, std::invoke(func, value)); });
         return result;
     }
     // Создаёт дерево из пар, удовлетворяющих условию.
     template <typename Func> BinarySearchTree where(Func predicate) const {
+        static_assert(std::is_invocable_r_v<bool, Func&, const Key&, const Value&>,
+                      "where: incompatible function signature");
+        checkCallable(predicate);
         BinarySearchTree result(compare_);
-        traverse([&](const Key& key, const Value& value) { if (predicate(key, value)) result.insert(key, value); });
+        traverse([&](const Key& key, const Value& value) {
+            if (std::invoke(predicate, key, value)) result.insert(key, value);
+        });
         return result;
     }
     // Последовательно объединяет пары в один результат.
     template <typename Accumulator, typename Func> Accumulator reduce(Accumulator start, Func func) const {
-        traverse([&](const Key& key, const Value& value) { start = func(start, key, value); });
+        static_assert(std::is_invocable_r_v<Accumulator, Func&, Accumulator&, const Key&, const Value&>,
+                      "reduce: incompatible function signature");
+        checkCallable(func);
+        traverse([&](const Key& key, const Value& value) { start = std::invoke(func, start, key, value); });
         return start;
     }
     // Возвращает независимую копию поддерева по ключу.
