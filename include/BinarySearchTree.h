@@ -22,8 +22,11 @@ class BinarySearchTree {
     struct Node {
         Key key;
         Value data;
-        std::shared_ptr<Node> left, right;
-        std::weak_ptr<Node> parent, next;
+        std::shared_ptr<Node> left;
+        std::shared_ptr<Node> right;
+        
+        std::weak_ptr<Node> parent;
+        std::weak_ptr<Node> next;
         // Создаёт узел с ключом, значением и ссылкой на родителя.
         Node(const Key& key, const Value& data, const std::shared_ptr<Node>& parent = nullptr)
             : key(key), data(data), parent(parent) {}
