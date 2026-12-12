@@ -12,9 +12,6 @@
 
 namespace bst_tests {
 
-// Параметры и ожидаемые результаты задаются вручную ниже, в runTests().
-// Например, замените ожидаемый размер 3 на 4 в тесте size:
-// этот тест выдаст FAIL, остальные продолжат выполняться.
 
 template <typename T>
 inline std::string show(const T& value) {
@@ -150,7 +147,7 @@ inline bool runTests() {
 
     tests.run("size", "std::size_t size() const noexcept", [] {
         const std::vector<int> input = {8, 3, 10};
-        const std::size_t expectedSize = 3; // Поставьте 4, чтобы получить FAIL.
+        const std::size_t expectedSize = 3;
         auto tree = makeTree(input);
         expect(tree.size(), expectedSize, "Размер");
     });
