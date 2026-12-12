@@ -480,27 +480,21 @@ inline bool runTests() {
         tree.insert(4, {"Анна [тест] : #", 17});
         tree.insert(2, {"Борис Иванов", 18});
         tree.insert(6, {"", 19});
-        const std::vector<std::string> formats = {"{К}(Л)[П]", "[П]К{Л}", "<Л>|<П>|<К>", "КЛП"};
-        for (const auto& format : formats) {
-            auto text = tree.serialize(format);
-            BinarySearchTree<int, Student, Order> restored(Order{true});
-            restored.deserialize(text, format);
-            expect(restored.serialize(format), text, "Структура и формат");
-            expect(restored.find(4)->surname, std::string("Анна [тест] : #"), "Имя студента");
-            expect(restored.find(2)->age, 18, "Возраст студента");
-            expect(restored.size(), std::size_t(3), "Размер");
-            restored.erase(4);
-            expect(restored.find(2)->age, 18, "Связи после восстановления");
-        }
-        auto old = tree.serialize();
+        auto text = tree.serialize();
+        BinarySearchTree<int, Student, Order> restored(Order{true});
+        restored.deserialize(text);
+        expect(restored.serialize(), text, "Структура и формат");
+        expect(restored.find(4)->surname, std::string("Анна [тест] : #"), "Имя студента");
+        expect(restored.find(2)->age, 18, "Возраст студента");
+        expect(restored.size(), std::size_t(3), "Размер");
+        restored.erase(4);
+        expect(restored.find(2)->age, 18, "Связи после восстановления");
         expectInvalid([&] { tree.deserialize("garbage"); });
-        expectInvalid([&] { tree.deserialize(old + "x"); });
-        expectInvalid([&] { tree.serialize("{К}(Л)[Л]"); });
-        expectInvalid([&] { tree.deserialize(old, "КЛ"); });
-        expect(tree.serialize(), old, "Ошибка не меняет дерево");
+        expectInvalid([&] { tree.deserialize(text + "x"); });
+        expect(tree.serialize(), text, "Ошибка не меняет дерево");
         BinarySearchTree<int, Student, Order> wrongOrder(Order{false});
         wrongOrder.insert(99, {"old", 1});
-        expectInvalid([&] { wrongOrder.deserialize(old); });
+        expectInvalid([&] { wrongOrder.deserialize(text); });
         expect(wrongOrder.size(), std::size_t(1), "Ошибка порядка не меняет дерево");
         expect(wrongOrder.find(99)->age, 1, "Старое значение");
     });
@@ -508,11 +502,11 @@ inline bool runTests() {
         BinarySearchTree<std::string, double> tree;
         tree.insert("a b:[]", 1.2345678901234567);
         tree.insert("", -2.5);
-        auto text = tree.serialize("[Л]{К}(П)");
+        auto text = tree.serialize();
         BinarySearchTree<std::string, double> copy;
-        copy.deserialize(text, "[Л]{К}(П)");
+        copy.deserialize(text);
         expect(*copy.find("a b:[]"), 1.2345678901234567, "Точность double");
-        expect(copy.serialize("[Л]{К}(П)"), text, "Строковые ключи");
+        expect(copy.serialize(), text, "Строковые ключи");
     });
 
     runAdditionalTests(tests);

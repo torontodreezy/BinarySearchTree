@@ -11,7 +11,6 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 template <typename Key, typename Value, typename Compare = std::less<Key>>
 class BinarySearchTree {
@@ -73,16 +72,18 @@ class BinarySearchTree {
         copy->right = clone(node->right, copy, count);
         return copy;
     }
-
+//вспомогательные методы для обходов
+    // первый потомок для всех обходов
     static const Node* firstChild(const Node* node, bool rightFirst) noexcept {
         return rightFirst ? node->right.get() : node->left.get();
     }
 
+    // второй потомок для всех обходов
     static const Node* secondChild(const Node* node, bool rightFirst) noexcept {
         return rightFirst ? node->left.get() : node->right.get();
     }
 
-    // Сначала идём к ребёнку. Если детей нет, поднимаемся до ещё не посещённой второй ветви.
+    // след нода КЛП КПЛ
     static const Node* nextPreorder(const Node* current, bool rightFirst) noexcept {
         if (const auto* child = firstChild(current, rightFirst)) return child;
         if (const auto* child = secondChild(current, rightFirst)) return child;
@@ -95,14 +96,14 @@ class BinarySearchTree {
         return nullptr;
     }
 
-    // Первый узел симметричного обхода лежит в конце цепочки первых детей.
+    // первая нода ЛКП ПКЛ
     static const Node* firstInorder(const Node* current, bool rightFirst) noexcept {
         if (!current) return nullptr;
         while (const auto* child = firstChild(current, rightFirst)) current = child;
         return current;
     }
 
-    // Ищем начало второй ветви или поднимаемся к родителю, чей узел ещё не посещён.
+    // след нода ЛКП ПКЛ
     static const Node* nextInorder(const Node* current, bool rightFirst) noexcept {
         if (const auto* child = secondChild(current, rightFirst)) return firstInorder(child, rightFirst);
 
@@ -113,7 +114,7 @@ class BinarySearchTree {
         return nullptr;
     }
 
-    // Спускаемся к листу, предпочитая первого ребёнка, когда он есть.
+    // первая нода ЛПК ПЛК
     static const Node* firstPostorder(const Node* current, bool rightFirst) noexcept {
         while (current) {
             const auto* child = firstChild(current, rightFirst);
@@ -124,7 +125,7 @@ class BinarySearchTree {
         return current;
     }
 
-    // После первой ветви начинаем вторую. Когда обе закончены, посещаем родителя.
+    // след нода ЛПК ПЛК
     static const Node* nextPostorder(const Node* current, bool rightFirst) noexcept {
         auto parent = current->parent.lock();
         if (!parent) return nullptr;
@@ -167,44 +168,6 @@ class BinarySearchTree {
             node->next.reset();
             node = next;
         }
-    }
-
-    struct Format {
-        std::vector<char> parts;
-        std::vector<std::string> literals;
-    };
-
-    // Разбирает строку формата на порядок частей и разделители.
-    static Format parseFormat(const std::string& format) {
-        Format result;
-        std::string literal;
-        for (std::size_t i = 0; i < format.size();) {
-            char part = 0;
-            std::size_t length = 1;
-            if (format.compare(i, 2, "К") == 0) {
-                part = 'K';
-                length = 2;
-            }
-            else if (format.compare(i, 2, "Л") == 0) {
-                part = 'L';
-                length = 2;
-            }
-            else if (format.compare(i, 2, "П") == 0) {
-                part = 'R';
-                length = 2;
-            }
-            if (part) {
-                result.literals.push_back(literal);
-                literal.clear();
-                result.parts.push_back(part);
-            }
-            else literal += format[i];
-            i += length;
-        }
-        result.literals.push_back(literal);
-        std::string order(result.parts.begin(), result.parts.end());
-        checkOrder(order);
-        return result;
     }
 
     // Записывает текст вместе с его длиной.
@@ -251,46 +214,39 @@ class BinarySearchTree {
         }
     }
 
-    static std::string saveNode(const std::shared_ptr<Node>& node, const Format& format) {
+    // {К}(Л)[П]
+    static std::string saveNode(const std::shared_ptr<Node>& node) {
         if (!node) return "#";
-        std::string result;
-        for (std::size_t i = 0; i < 3; ++i) {
-            result += format.literals[i];
-            std::string part;
-            if (format.parts[i] == 'K') part = field(toText(node->key)) + field(toText(node->data));
-            else part = saveNode(format.parts[i] == 'L' ? node->left : node->right, format);
-            result += field(part);
-        }
-        return result + format.literals[3];
+        auto keyData = field(toText(node->key)) + field(toText(node->data));
+        return "{" + field(keyData) + "}(" + field(saveNode(node->left)) +
+               ")[" + field(saveNode(node->right)) + "]";
     }
 
-    std::shared_ptr<Node> readNode(const std::string& text, const Format& format,
-                                   const std::shared_ptr<Node>& parent, std::size_t& count) const {
+    std::shared_ptr<Node> readNode(const std::string& text, const std::shared_ptr<Node>& parent,
+                                   std::size_t& count) const {
         if (text == "#") return nullptr;
-        std::string parts[3];
         std::size_t pos = 0;
-        for (std::size_t i = 0; i < 3; ++i) {
-            const auto& literal = format.literals[i];
-            if (text.compare(pos, literal.size(), literal) != 0) throw std::invalid_argument("Неверный разделитель");
-            pos += literal.size();
-            parts[i] = readField(text, pos);
-        }
-        if (text.substr(pos) != format.literals[3]) throw std::invalid_argument(
-            "Лишние символы или неверный разделитель");
-        std::string keyData, left, right;
-        for (std::size_t i = 0; i < 3; ++i) {
-            if (format.parts[i] == 'K') keyData = parts[i];
-            else if (format.parts[i] == 'L') left = parts[i];
-            else right = parts[i];
-        }
+        auto readPart = [&](char open, char close) {
+            if (pos == text.size() || text[pos++] != open)
+                throw std::invalid_argument("Неверная открывающая скобка");
+            auto part = readField(text, pos);
+            if (pos == text.size() || text[pos++] != close)
+                throw std::invalid_argument("Неверная закрывающая скобка");
+            return part;
+        };
+        auto keyData = readPart('{', '}');
+        auto left = readPart('(', ')');
+        auto right = readPart('[', ']');
+        if (pos != text.size()) throw std::invalid_argument("Лишние символы после дерева");
+
         pos = 0;
         auto keyText = readField(keyData, pos);
         auto valueText = readField(keyData, pos);
         if (pos != keyData.size()) throw std::invalid_argument("Лишние данные узла");
         auto node = std::make_shared<Node>(fromText<Key>(keyText), fromText<Value>(valueText), parent);
         ++count;
-        node->left = readNode(left, format, node, count);
-        node->right = readNode(right, format, node, count);
+        node->left = readNode(left, node, count);
+        node->right = readNode(right, node, count);
         return node;
     }
 
@@ -306,11 +262,17 @@ class BinarySearchTree {
 public:
     using EntryReference = std::pair<const Key&, const Value&>;
 
+    //КЛП
     using PreorderIterator = Iterator<nextPreorder, false>;
+    //КПЛ
     using ReversePreorderIterator = Iterator<nextPreorder, true>;
+    //ЛКП
     using InorderIterator = Iterator<nextInorder, false>;
+    //ПКЛ
     using ReverseInorderIterator = Iterator<nextInorder, true>;
+    //ЛПК
     using PostorderIterator = Iterator<nextPostorder, false>;
+    //ПЛК
     using ReversePostorderIterator = Iterator<nextPostorder, true>;
 
     PreorderIterator beginPreorder() const noexcept;
@@ -551,14 +513,13 @@ public:
         return result;
     }
 
-    std::string serialize(const std::string& format = "{К}(Л)[П]") const {
-        return saveNode(root_, parseFormat(format));
+    std::string serialize() const {
+        return saveNode(root_);
     }
 
-    void deserialize(const std::string& text, const std::string& format = "{К}(Л)[П]") {
-        auto parsed = parseFormat(format);
+    void deserialize(const std::string& text) {
         std::size_t count = 0;
-        auto newRoot = readNode(text, parsed, nullptr, count);
+        auto newRoot = readNode(text, nullptr, count);
         if (!valid(newRoot, nullptr, nullptr)) throw std::invalid_argument("Нарушен порядок BST");
         resetThread();
         root_ = std::move(newRoot);
