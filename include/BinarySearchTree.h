@@ -39,7 +39,11 @@ class BinarySearchTree {
     std::shared_ptr<Node>& getOwner(const std::shared_ptr<Node>& node) {
         auto parent = node->parent.lock();
         if (!parent) return root_;
-        return parent->left == node ? parent->left : parent->right;
+        if (parent->left == node) {
+            return parent->left;
+        } else {
+            return parent->right;
+        }
     }
 
     std::shared_ptr<Node> findNode(const Key& key) {
@@ -75,12 +79,20 @@ class BinarySearchTree {
 //вспомогательные методы для обходов
     // первый потомок для всех обходов
     static const Node* firstChild(const Node* node, bool rightFirst) noexcept {
-        return rightFirst ? node->right.get() : node->left.get();
+        if (rightFirst) {
+            return node->right.get();
+        } else {
+            return node->left.get();
+        }
     }
 
     // второй потомок для всех обходов
     static const Node* secondChild(const Node* node, bool rightFirst) noexcept {
-        return rightFirst ? node->left.get() : node->right.get();
+        if (rightFirst) {
+            return node->left.get();
+        } else {
+            return node->right.get();
+        }
     }
 
     // след нода КЛП КПЛ
@@ -138,7 +150,11 @@ class BinarySearchTree {
     std::shared_ptr<Node> shareNode(const Node* node) const noexcept {
         auto parent = node->parent.lock();
         if (!parent) return root_;
-        return parent->left.get() == node ? parent->left : parent->right;
+        if (parent->left.get() == node) {
+            return parent->left;
+        } else {
+            return parent->right;
+        }
     }
 
     template <typename Func>
@@ -377,12 +393,20 @@ public:
 
     Value* find(const Key& key) {
         auto node = findNode(key);
-        return node ? &node->data : nullptr;
+        if (node) {
+            return &node->data;
+        } else {
+            return nullptr;
+        }
     }
 
     const Value* find(const Key& key) const {
         auto node = findNode(key);
-        return node ? &node->data : nullptr;
+        if (node) {
+            return &node->data;
+        } else {
+            return nullptr;
+        }
     }
 
     // Добавляет пару, если ключ ещё отсутствует.
@@ -409,7 +433,12 @@ public:
         auto parent = node->parent.lock();
         auto& owner = getOwner(node);
         if (!node->left || !node->right) {
-            auto child = node->left ? node->left : node->right;
+            std::shared_ptr<Node> child;
+            if (node->left) {
+                child = node->left;
+            } else {
+                child = node->right;
+            }
             if (child) child->parent = parent;
             owner = child;
         }
