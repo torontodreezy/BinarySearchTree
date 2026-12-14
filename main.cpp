@@ -1,6 +1,8 @@
 #include "include/BinarySearchTreeUI.h"
 
-int main() {
-    runBinarySearchTreeUI();
-    return 0;
+int main(int argc, char* argv[]) {
+    QApplication app(argc, argv);
+    BinarySearchTreeUI window;
+    window.show();
+    return app.exec();
 }

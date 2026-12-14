@@ -31,6 +31,9 @@ std::string threadOrder(const Tree& tree) {
 
 template <typename Iterator>
 void expectIteratorOrder(Iterator begin, Iterator end, const std::vector<int>& expected) {
+    Iterator assigned;
+    expect(assigned == end, true, "Начальная позиция по умолчанию");
+    assigned = begin;
     auto current = begin;
     for (int key : expected) {
         expect(current != end, true, "Итератор дошёл до конца слишком рано");
@@ -47,6 +50,15 @@ void expectIteratorOrder(Iterator begin, Iterator end, const std::vector<int>& e
         expect(current == copy, true, "Префиксный и постфиксный переход совпадают");
     }
     expect(current == end, true, "После последнего узла достигнут конец");
+    expect(current++ == end, true, "Постфиксный шаг в конце");
+    expect(++current == end, true, "Префиксный шаг в конце");
+
+    for (int key : expected) {
+        expect(assigned != end, true, "Присвоенный итератор завершил обход раньше времени");
+        expect((*assigned).first, key, "Независимый повторный проход");
+        ++assigned;
+    }
+    expect(assigned == end, true, "Конец повторного прохода");
 }
 
 struct IteratorOrders {
@@ -108,6 +120,20 @@ inline void runIteratorTests(Runner& tests) {
         const std::vector<int> zigzag{1, 5, 2, 4, 3}, leafToRoot{3, 4, 2, 5, 1};
         auto alternatingChain = makeTree(zigzag);
         expectIteratorOrders(alternatingChain, {zigzag, zigzag, ascending, leafToRoot, descending, leafToRoot});
+    });
+    tests.run("Итератор на сохранённый узел", "insert, erase, move", [] {
+        auto tree = makeTree({4, 2, 8, 6});
+        auto successor = tree.beginInorder();
+        ++successor;
+        ++successor;
+        expect((*successor).first, 6, "Преемник корня");
+        tree.insert(7, 7);
+        tree.erase(4);
+        auto moved = std::move(tree);
+        auto position = moved.beginInorder();
+        ++position;
+        expect(successor == position, true, "Позиция преемника после перемещения");
+        expectIteratorOrder(successor, moved.endInorder(), {6, 7, 8});
     });
     tests.run("Одновременный обход несколькими итераторами", "operator++, operator==", [] {
         const auto tree = makeTree({4, 2, 6, 1, 3, 5, 7});

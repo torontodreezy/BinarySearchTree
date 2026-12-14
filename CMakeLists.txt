@@ -1,4 +1,8 @@
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+
 add_executable(lab1 main.cpp include/BinarySearchTree.h include/BinarySearchTreeUI.h)
+target_link_libraries(lab1 PRIVATE Qt6::Widgets)
+
 add_executable(lab1_tests tests.cpp)
 add_executable(lab1_benchmark benchmark.cpp)
 

@@ -1,81 +1,6 @@
 #ifndef LAB1_BST_ITERATORS_H
 #define LAB1_BST_ITERATORS_H
 
-template <typename Key, typename Value, typename Compare>
-auto BinarySearchTree<Key, Value, Compare>::firstChild(const Node* node, bool rightFirst) noexcept
-    -> const Node* {
-    if (rightFirst) {
-        return node->right.get();
-    } else {
-        return node->left.get();
-    }
-}
-
-template <typename Key, typename Value, typename Compare>
-auto BinarySearchTree<Key, Value, Compare>::secondChild(const Node* node, bool rightFirst) noexcept
-    -> const Node* {
-    if (rightFirst) {
-        return node->left.get();
-    } else {
-        return node->right.get();
-    }
-}
-
-template <typename Key, typename Value, typename Compare>
-auto BinarySearchTree<Key, Value, Compare>::nextPreorder(const Node* current, bool rightFirst) noexcept
-    -> const Node* {
-    if (const auto* child = firstChild(current, rightFirst)) return child;
-    if (const auto* child = secondChild(current, rightFirst)) return child;
-
-    while (auto parent = current->parent.lock()) {
-        const auto* next = secondChild(parent.get(), rightFirst);
-        if (firstChild(parent.get(), rightFirst) == current && next) return next;
-        current = parent.get();
-    }
-    return nullptr;
-}
-
-template <typename Key, typename Value, typename Compare>
-auto BinarySearchTree<Key, Value, Compare>::firstInorder(const Node* current, bool rightFirst) noexcept
-    -> const Node* {
-    if (!current) return nullptr;
-    while (const auto* child = firstChild(current, rightFirst)) current = child;
-    return current;
-}
-
-template <typename Key, typename Value, typename Compare>
-auto BinarySearchTree<Key, Value, Compare>::nextInorder(const Node* current, bool rightFirst) noexcept
-    -> const Node* {
-    if (const auto* child = secondChild(current, rightFirst)) return firstInorder(child, rightFirst);
-
-    while (auto parent = current->parent.lock()) {
-        if (firstChild(parent.get(), rightFirst) == current) return parent.get();
-        current = parent.get();
-    }
-    return nullptr;
-}
-
-template <typename Key, typename Value, typename Compare>
-auto BinarySearchTree<Key, Value, Compare>::firstPostorder(const Node* current, bool rightFirst) noexcept
-    -> const Node* {
-    while (current) {
-        const auto* child = firstChild(current, rightFirst);
-        if (!child) child = secondChild(current, rightFirst);
-        if (!child) break;
-        current = child;
-    }
-    return current;
-}
-
-template <typename Key, typename Value, typename Compare>
-auto BinarySearchTree<Key, Value, Compare>::nextPostorder(const Node* current, bool rightFirst) noexcept
-    -> const Node* {
-    auto parent = current->parent.lock();
-    if (!parent) return nullptr;
-    const auto* next = secondChild(parent.get(), rightFirst);
-    if (firstChild(parent.get(), rightFirst) == current && next) return firstPostorder(next, rightFirst);
-    return parent.get();
-}
 
 template <typename Key, typename Value, typename Compare>
 template <auto Next, bool RightFirst>
@@ -86,9 +11,12 @@ class BinarySearchTree<Key, Value, Compare>::Iterator {
     explicit Iterator(const Node* node) noexcept : current_(node) {}
 public:
     Iterator() = default;
+    // Разыменовывать можно только позицию на узле.
     EntryReference operator*() const noexcept { return {current_->key, current_->data}; }
     Iterator& operator++() noexcept {
-        current_ = Next(current_, RightFirst);
+        if (current_ != nullptr) {
+            current_ = Next(current_, RightFirst);
+        }
         return *this;
     }
     Iterator operator++(int) noexcept {
